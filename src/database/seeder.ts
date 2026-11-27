@@ -3,7 +3,16 @@ import { PermisoModel } from '../models/Permiso';
 import { PerfilModel } from '../models/Perfil';
 import { UserModel } from '../models/User';
 import { refrescarCachePermisos } from '../middleware/roleCheck';
+import { TipoFaltaModel } from '../models/TipoFalta';
 
+const FALTAS_INICIALES = [
+  { codigo: 'ART-101', descripcion: 'Exceso de velocidad', montoTarifario: 45000 },
+  { codigo: 'ART-102', descripcion: 'Cruce de semáforo en rojo', montoTarifario: 60000 },
+  { codigo: 'ART-103', descripcion: 'Estacionamiento en lugar prohibido / ochava', montoTarifario: 25000 },
+  { codigo: 'ART-104', descripcion: 'Conducir sin cinturón de seguridad', montoTarifario: 30000 },
+  { codigo: 'ART-105', descripcion: 'Uso de teléfono celular al conducir', montoTarifario: 35000 },
+  { codigo: 'ART-106', descripcion: 'Falta de documentación obligatoria / VTV', montoTarifario: 40000 },
+];
 export const CATALOGO_PERMISOS = [
   // Panel y Deudas
   { codigo: 'panel:ver', nombre: 'Ver panel de control', modulo: 'Panel' },
@@ -104,6 +113,15 @@ export const ejecutarSeeder = async () => {
       });
       console.log(`[Seeder] Usuario administrador creado: ${seedEmail}`);
     }
+
+    for (const falta of FALTAS_INICIALES) {
+     await TipoFaltaModel.updateOne(
+    { codigo: falta.codigo },
+    { $setOnInsert: { ...falta, activo: true } },
+    { upsert: true }
+     );
+    }
+
   } catch (error) {
     console.error('[Seeder] Error al inicializar datos base:', error);
   }

@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import app from '../src/app';
 import { VehiculoModel } from '../src/models/Vehiculo';
 import { InfraccionModel } from '../src/models/Infraccion';
+import { TipoFaltaModel } from '../src/models/TipoFalta';
 import { setupTestAuth, TestAuthContext } from './helpers/auth.helper';
 
 describe('Entidad Infraccion - Tests de Integración', () => {
@@ -15,6 +16,28 @@ describe('Entidad Infraccion - Tests de Integración', () => {
     // Inicializamos el objeto auth con los tokens y usuarios de prueba
     auth = await setupTestAuth();
 
+    await TipoFaltaModel.deleteMany({});
+    await TipoFaltaModel.create([
+      {
+        codigo: 'ART-101',
+        descripcion: 'Estacionar en ochava',
+        montoTarifario: 45000,
+        activo: true,
+      },
+      {
+        codigo: 'ART-102',
+        descripcion: 'Giro indebido',
+        montoTarifario: 30000,
+        activo: true,
+      },
+      {
+        codigo: 'ART-999',
+        descripcion: 'Falta derogada inactiva',
+        montoTarifario: 99000,
+        activo: false,
+      },
+    ]);
+
     const vehiculo = await VehiculoModel.create({
       patente: 'AA123ZZ',
       marca: 'Fiat',
@@ -24,13 +47,30 @@ describe('Entidad Infraccion - Tests de Integración', () => {
     vehiculoId = vehiculo._id.toString();
   });
 
+  describe('GET /infracciones/tipos-falta (obtenerTiposFalta)', () => {
+    it('debe devolver los tipos de falta activos sin exponer montoTarifario (200)', async () => {
+      const res = await request(app)
+        .get('/infracciones/tipos-falta')
+        .set('Authorization', `Bearer ${auth.inspectorToken}`);
+
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body).toHaveLength(2);
+      expect(res.body[0]).toMatchObject({
+        codigo: 'ART-101',
+        descripcion: 'Estacionar en ochava',
+      });
+      expect(res.body[0].montoTarifario).toBeUndefined();
+      expect(res.body[1].montoTarifario).toBeUndefined();
+    });
+  });
+
   describe('POST /infracciones (generarInfraccion)', () => {
-    it('un inspector debe poder labrar un acta exitosamente con auth.inspectorToken (201)', async () => {
+    it('un inspector debe poder labrar un acta exitosamente resolviendo el monto desde TipoFalta (201)', async () => {
       const payload = {
         vehiculo: vehiculoId,
         tipoFalta: 'Estacionar en ochava',
         lugar: 'Av. Corrientes y Callao',
-        monto: 45000,
       };
 
       const res = await request(app)
@@ -47,7 +87,7 @@ describe('Entidad Infraccion - Tests de Integración', () => {
         vehiculo: vehiculoId,
       });
       expect(res.body.infraccion.numeroActa).toBeDefined();
-      expect(res.body.infraccion.codigoBarras).toBeDefined();
+      expect(res.body.infraccion.codigoBarras).toContain('00045000');
       expect(res.body.infraccion).toHaveProperty('urlPago');
     });
 
@@ -59,26 +99,55 @@ describe('Entidad Infraccion - Tests de Integración', () => {
           vehiculo: vehiculoId,
           tipoFalta: 'Giro indebido',
           lugar: 'Mitre 500',
-          monto: 30000,
         });
 
       expect(res.status).toBe(403);
     });
 
-    it('debe rechazar con 400 si faltan datos obligatorios o monto <= 0', async () => {
+    it('debe rechazar con 400 si faltan datos obligatorios', async () => {
       const res = await request(app)
         .post('/infracciones')
         .set('Authorization', `Bearer ${auth.inspectorToken}`)
-        .send({ vehiculo: vehiculoId, tipoFalta: '', lugar: '', monto: -500 });
+        .send({ vehiculo: vehiculoId, tipoFalta: '', lugar: '' });
 
       expect(res.status).toBe(400);
+    });
+
+    it('debe rechazar con 400 si el tipo de falta no existe en el catálogo o está inactivo', async () => {
+      const resInexistente = await request(app)
+        .post('/infracciones')
+        .set('Authorization', `Bearer ${auth.inspectorToken}`)
+        .send({
+          vehiculo: vehiculoId,
+          tipoFalta: 'Falta inexistente',
+          lugar: 'Av. Santa Fe 1000',
+        });
+
+      expect(resInexistente.status).toBe(400);
+      expect(resInexistente.body.error).toContain('no existe o no está activo');
+
+      const resInactiva = await request(app)
+        .post('/infracciones')
+        .set('Authorization', `Bearer ${auth.inspectorToken}`)
+        .send({
+          vehiculo: vehiculoId,
+          tipoFalta: 'Falta derogada inactiva',
+          lugar: 'Av. Santa Fe 1000',
+        });
+
+      expect(resInactiva.status).toBe(400);
+      expect(resInactiva.body.error).toContain('no existe o no está activo');
     });
 
     it('debe responder 400 si el ID de vehículo no es un ObjectId válido', async () => {
       const res = await request(app)
         .post('/infracciones')
         .set('Authorization', `Bearer ${auth.inspectorToken}`)
-        .send({ vehiculo: 'id-falso-invalido', tipoFalta: 'Cruce rojo', lugar: 'Centro', monto: 50000 });
+        .send({
+          vehiculo: 'id-falso-invalido',
+          tipoFalta: 'Estacionar en ochava',
+          lugar: 'Centro',
+        });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toContain('ID de vehículo válido');
@@ -207,9 +276,8 @@ describe('Entidad Infraccion - Tests de Integración', () => {
         .set('Authorization', `Bearer ${auth.inspectorToken}`)
         .send({
           vehiculo: idInexistente,
-          tipoFalta: 'Falta de seguro',
+          tipoFalta: 'Estacionar en ochava',
           lugar: 'Ruta 4',
-          monto: 25000,
         });
 
       expect(res.status).toBe(404);

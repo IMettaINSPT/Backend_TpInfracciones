@@ -220,3 +220,13 @@ export interface IFiltroPeriodo {
   fechaDesde?: Date;
   fechaHasta?: Date;
 }
+
+export interface ITipoFalta {
+  _id?: Types.ObjectId;
+  codigo: string;       // Ej: 'ART-101'
+  descripcion: string;  // Ej: 'Exceso de velocidad'
+  montoTarifario: number;
+  activo: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
+}

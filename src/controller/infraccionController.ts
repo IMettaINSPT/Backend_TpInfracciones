@@ -1,9 +1,9 @@
-// src/controller/infraccionController.ts
 import { Request, Response, NextFunction } from 'express';
 import { isValidObjectId, Types } from 'mongoose';
 import { InfraccionModel } from '../models/Infraccion';
 import { VehiculoModel } from '../models/Vehiculo';
 import { registrarAuditoria } from '../services/AuditService';
+import { TipoFaltaModel } from '../models/TipoFalta';
 
 // Generador de identificadores únicos para el acta y código de barras
 const getIdentifieres = (monto: number) => {
@@ -16,7 +16,7 @@ const getIdentifieres = (monto: number) => {
 
 export const generarInfraccion = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { vehiculo, tipoFalta, lugar, monto, fechaHora } = req.body || {};
+    const { vehiculo, tipoFalta, lugar, fechaHora } = req.body || {};
 
     if (!vehiculo || !isValidObjectId(vehiculo)) {
       return res.status(400).json({ error: 'Debe especificar un ID de vehículo válido' });
@@ -27,27 +27,35 @@ export const generarInfraccion = async (req: Request, res: Response, next: NextF
       return res.status(404).json({ error: 'El vehículo especificado no existe' });
     }
 
-    if (!tipoFalta || tipoFalta.trim() === '') {
+    if (!tipoFalta || typeof tipoFalta !== 'string' || tipoFalta.trim() === '') {
       return res.status(400).json({ error: 'El tipo de falta es obligatorio' });
     }
 
-    if (!lugar || lugar.trim() === '') {
+    // Buscar el tipo de falta activo en el nomenclador (admite tanto _id como descripción)
+    const terminoFalta = tipoFalta.trim();
+    const filtroFalta = isValidObjectId(terminoFalta)
+      ? { _id: terminoFalta, activo: true }
+      : { descripcion: terminoFalta, activo: true };
+
+    const tipoFaltaDoc = await TipoFaltaModel.findOne(filtroFalta);
+    if (!tipoFaltaDoc) {
+      return res.status(400).json({ error: 'El tipo de falta especificado no existe o no está activo' });
+    }
+
+    if (!lugar || typeof lugar !== 'string' || lugar.trim() === '') {
       return res.status(400).json({ error: 'El lugar de la infracción es obligatorio' });
     }
 
-    if (monto === undefined || Number(monto) <= 0) {
-      return res.status(400).json({ error: 'El monto debe ser mayor a 0' });
-    }
-
-    const { numeroActa, codigoBarras } = getIdentifieres(Number(monto));
+    const montoDeterminado = tipoFaltaDoc.montoTarifario;
+    const { numeroActa, codigoBarras } = getIdentifieres(montoDeterminado);
 
     const nuevaInfraccion = await InfraccionModel.create({
       numeroActa,
       codigoBarras,
       vehiculo,
-      tipoFalta: tipoFalta.trim(),
+      tipoFalta: tipoFaltaDoc.descripcion,
       lugar: lugar.trim(),
-      monto: Number(monto),
+      monto: montoDeterminado,
       fechaHora: fechaHora ? new Date(fechaHora) : undefined,
       estado: 'pendiente',
       inspector: req.user?.id,
@@ -79,6 +87,7 @@ export const generarInfraccion = async (req: Request, res: Response, next: NextF
     next(error);
   }
 };
+
 export const generarDescargo = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
@@ -129,6 +138,7 @@ export const generarDescargo = async (req: Request, res: Response, next: NextFun
     next(error);
   }
 };
+
 export const anularInfraccion = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
@@ -174,6 +184,7 @@ export const anularInfraccion = async (req: Request, res: Response, next: NextFu
     next(error);
   }
 };
+
 export const obtenerInfraccionPorId = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
@@ -201,6 +212,7 @@ export const obtenerInfraccionPorId = async (req: Request, res: Response, next: 
     next(error);
   }
 };
+
 export const obtenerInfraccionPorCodigoBarras = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const codigoParam = req.params.codigo;
@@ -229,6 +241,7 @@ export const obtenerInfraccionPorCodigoBarras = async (req: Request, res: Respon
     next(error);
   }
 };
+
 export const listarInfracciones = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { estado, vehiculo } = req.query;
@@ -243,6 +256,19 @@ export const listarInfracciones = async (req: Request, res: Response, next: Next
       .sort({ fechaHora: -1 });
 
     res.json(actas);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const obtenerTiposFalta = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const tiposFalta = await TipoFaltaModel.find({ activo: true })
+      .select('_id codigo descripcion') // Excluye montoTarifario
+      .sort({ codigo: 1 })
+      .lean();
+
+    res.json(tiposFalta);
   } catch (error) {
     next(error);
   }

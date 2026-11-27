@@ -34,6 +34,7 @@ app.use('/vehiculos', vehiculoRouter);
 app.use('/pagos', pagoRouter);
 app.use('/panel', panelRouter);
 app.use('/perfiles', perfilRoutes);
+app.use('/tipos-falta', infraccionRouter);
 // 3. Manejador de errores centralizado
  app.use(errorHandler);
 
