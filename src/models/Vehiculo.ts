@@ -11,6 +11,18 @@ const titularVinculadoSchema = new Schema<ITitularVinculado>(
   { _id: false }
 );
 
+const datosBajaSchema = new Schema(
+  {
+    causalBaja: { type: String, required: true, trim: true },
+    detalleCausal: { type: String, required: true, trim: true },
+    declaraSinDeudasNiGravamenes: { type: Boolean, required: true },
+    observaciones: { type: String, trim: true },
+    fechaBaja: { type: Date, required: true, default: Date.now },
+    registradoPor: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { _id: false }
+);
+
 const vehiculoSchema = new Schema<IVehiculo>(
   {
     patente: { type: String, required: [true, 'La patente es obligatoria'], unique: true, trim: true, uppercase: true },
@@ -18,8 +30,11 @@ const vehiculoSchema = new Schema<IVehiculo>(
     modelo: { type: String, required: true, trim: true },
     anio: { type: Number, required: true, min: 1980 },
     titulares: [titularVinculadoSchema],
+    estado: { type: String, enum: ['activo', 'baja'], default: 'activo' },
+    datosBaja: { type: datosBajaSchema }
   },
   { timestamps: true }
 );
+
 
 export const VehiculoModel = model<IVehiculo>('Vehiculo', vehiculoSchema);

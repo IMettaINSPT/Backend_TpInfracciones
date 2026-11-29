@@ -6,10 +6,10 @@ import { PagoModel } from '../models/Pago';
 import { IFiltroPeriodo } from '../types';
 
 export class PanelService {
- 
-
   static async obtenerDeudaPorPatente(patente: string) {
-    const vehiculo = await VehiculoModel.findOne({ patente: patente.trim().toUpperCase() });
+    const vehiculo = await VehiculoModel.findOne({
+      patente: patente.trim().toUpperCase(),
+    });
     if (!vehiculo) {
       return null;
     }
@@ -40,7 +40,11 @@ export class PanelService {
       },
     ]);
 
-    const resumen = resultado[0] || { deudaTotal: 0, cantidadActasImpagas: 0, actas: [] };
+    const resumen = resultado[0] || {
+      deudaTotal: 0,
+      cantidadActasImpagas: 0,
+      actas: [],
+    };
     return {
       vehiculo: {
         _id: vehiculo._id,
@@ -57,8 +61,13 @@ export class PanelService {
 
     // Buscar rodados donde el titular esté activo (sin fecha de baja)
     const vehiculos = await VehiculoModel.find({
-      'titulares.titular': objectIdTitular,
-      'titulares.fechaBajaRegistro': { $exists: false },
+      estado: 'activo',
+      titulares: {
+        $elemMatch: {
+          titular: objectIdTitular,
+          fechaBajaRegistro: { $exists: false },
+        },
+      },
     }).select('_id patente marca modelo');
 
     const vehiculoIds: Types.ObjectId[] = vehiculos.map((v) => v._id as Types.ObjectId);
@@ -99,7 +108,11 @@ export class PanelService {
       },
     ]);
 
-    const resumen = resultado[0] || { deudaTotal: 0, cantidadActasImpagas: 0, actas: [] };
+    const resumen = resultado[0] || {
+      deudaTotal: 0,
+      cantidadActasImpagas: 0,
+      actas: [],
+    };
     return {
       titularId: objectIdTitular.toString(),
       vehiculosAsociados: vehiculos.length,
@@ -109,7 +122,6 @@ export class PanelService {
     };
   }
 
-  
   static async obtenerMetricasPeriodo(filtro?: IFiltroPeriodo) {
     const matchFiltroInfracciones: Record<string, any> = {};
 
@@ -195,14 +207,8 @@ export class PanelService {
 
     return {
       actasPorEstado,
-      recaudacion: {
-        totalRecaudado,
-        desglosePorMedio: recaudacionPorMedio,
-      },
-      estadisticas: {
-        topFaltas,
-        zonasCriticas,
-      },
+      recaudacion: { totalRecaudado, desglosePorMedio: recaudacionPorMedio },
+      estadisticas: { topFaltas, zonasCriticas },
     };
   }
 }

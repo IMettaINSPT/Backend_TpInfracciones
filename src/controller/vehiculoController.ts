@@ -7,7 +7,6 @@ import { registrarAuditoria } from '../services/AuditService';
 import { ITitularVinculado } from '../types';
 import { Types } from 'mongoose';
 
-
 export const createVehiculo = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { patente, marca, modelo, anio, titulares } = req.body || {};
@@ -17,7 +16,9 @@ export const createVehiculo = async (req: Request, res: Response, next: NextFunc
     }
 
     const patenteNormalizada = patente.trim().toUpperCase();
-    const existePatente = await VehiculoModel.findOne({ patente: patenteNormalizada });
+    const existePatente = await VehiculoModel.findOne({
+      patente: patenteNormalizada,
+    });
     if (existePatente) {
       return res.status(400).json({ error: 'Ya existe un vehículo registrado con esa patente' });
     }
@@ -75,19 +76,14 @@ export const getVehiculos = async (req: Request, res: Response, next: NextFuncti
     const filtro: Record<string, any> = {};
 
     if (marca && typeof marca === 'string') {
-      filtro.marca = { $regex: marca.trim(),$options: 'i' };
+      filtro.marca = { $regex: marca.trim(), $options: 'i' };
     }
 
     if (busqueda && typeof busqueda === 'string') {
-      filtro.$or = [
-        { patente: { $regex: busqueda.trim().toUpperCase(),$options: 'i' } },
-        { modelo: { $regex: busqueda.trim(),$options: 'i' } },
-      ];
+      filtro.$or = [{ patente: { $regex: busqueda.trim().toUpperCase(), $options: 'i' } }, { modelo: { $regex: busqueda.trim(), $options: 'i' } }];
     }
 
-    const vehiculos = await VehiculoModel.find(filtro)
-      .populate('titulares.titular', 'nombre apellido dni cuit esPersonaJuridica email')
-      .sort({ createdAt: -1 });
+    const vehiculos = await VehiculoModel.find(filtro).populate('titulares.titular', 'nombre apellido dni cuit esPersonaJuridica email').sort({ createdAt: -1 });
 
     res.json(vehiculos);
   } catch (error) {
@@ -102,22 +98,27 @@ export const getVehiculoByPatente = async (req: Request, res: Response, next: Ne
       return res.status(400).json({ error: 'Debe ingresar una patente válida' });
     }
 
-    const vehiculo = await VehiculoModel.findOne({ patente: patente.trim().toUpperCase() })
-      .populate({
-        path: 'titulares.titular',
-        select: 'nombre apellido dni cuit esPersonaJuridica domicilio email telefono',
-      });
+    const vehiculo = await VehiculoModel.findOne({
+      patente: patente.trim().toUpperCase(),
+    }).populate({
+      path: 'titulares.titular',
+      select: 'nombre apellido dni cuit esPersonaJuridica domicilio email telefono',
+    });
 
     if (!vehiculo) {
       return res.status(404).json({ error: 'Vehículo no encontrado para la patente especificada' });
     }
 
+    if (vehiculo.estado === 'baja') {
+      return res.status(400).json({
+        error: `El vehículo patente ${vehiculo.patente} no se encuentra activo`,
+      });
+    }
+
     const vehiculoObj = vehiculo.toObject();
-    
+
     // Filtramos titulares que están vigentes (sin fecha de baja)
-    const titularesVigentes = (vehiculoObj.titulares || []).filter(
-      (item: any) => !item.fechaBajaRegistro
-    );
+    const titularesVigentes = (vehiculoObj.titulares || []).filter((item: any) => !item.fechaBajaRegistro && item);
 
     res.json({
       ...vehiculoObj,
@@ -198,21 +199,18 @@ export const addTitularVehiculo = async (req: Request, res: Response, next: Next
       return res.status(400).json({ error: 'IDs de vehículo o titular inválidos' });
     }
 
-    const [vehiculo, titular] = await Promise.all([
-      VehiculoModel.findById(id),
-      TitularModel.findById(titularId),
-    ]);
+    const [vehiculo, titular] = await Promise.all([VehiculoModel.findById(id), TitularModel.findById(titularId)]);
 
     if (!vehiculo) return res.status(404).json({ error: 'Vehículo no encontrado' });
     if (!titular) return res.status(404).json({ error: 'Titular no encontrado' });
 
     // Verificar si ya figura activo
-    const yaEsTitularVigente = vehiculo.titulares.some(
-      (t: any) => t.titular.toString() === titularId && !t.fechaBajaRegistro
-    );
+    const yaEsTitularVigente = vehiculo.titulares.some((t: any) => t.titular.toString() === titularId && !t.fechaBajaRegistro);
 
     if (yaEsTitularVigente) {
-      return res.status(400).json({ error: 'El titular ya se encuentra asignado y vigente en este vehículo' });
+      return res.status(400).json({
+        error: 'El titular ya se encuentra asignado y vigente en este vehículo',
+      });
     }
 
     const snapshotAnterior = vehiculo.toObject();
@@ -243,40 +241,86 @@ export const addTitularVehiculo = async (req: Request, res: Response, next: Next
     next(error);
   }
 };
-export const deleteVehiculo = async (req: Request, res: Response, next: NextFunction) => {
+//ante baja se hace un formulario 04
+export const bajaVehiculo = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params as { id: string };
+    const { causalBaja, detalleCausal, declaraSinDeudasNiGravamenes, observaciones } = req.body || {};
 
     if (!isValidObjectId(id)) {
       return res.status(404).json({ error: 'Vehículo no encontrado' });
     }
-
-    // Regla de integridad de negocio: no eliminar si tiene actas labradas
-    const actasAsociadas = await InfraccionModel.countDocuments({ vehiculo: id });
-    if (actasAsociadas > 0) {
+    if (!causalBaja?.trim() || !detalleCausal?.trim()) {
       return res.status(400).json({
-        error: 'No se puede eliminar el vehículo: posee actas de infracción asociadas en el sistema',
+        error: 'La causal y el detalle del Formulario 04 son obligatorios',
       });
     }
+    if (declaraSinDeudasNiGravamenes !== true) {
+      return res.status(400).json({ error: 'Debe confirmar la Declaración Jurada del Rubro G' });
+    }
 
-    const vehiculo = await VehiculoModel.findByIdAndDelete(id);
+    const vehiculo = await VehiculoModel.findById(id);
     if (!vehiculo) {
       return res.status(404).json({ error: 'Vehículo no encontrado' });
     }
+    if (vehiculo.estado === 'baja') {
+      return res.status(400).json({
+        error: 'El vehículo ya se encuentra dado de baja en el registro',
+      });
+    }
+
+    const actasImpagas = await InfraccionModel.find({
+      vehiculo: vehiculo._id,
+      estado: { $in: ['pendiente', 'notificada', 'en descargo'] },
+    }).select('numeroActa monto estado');
+
+    if (actasImpagas.length > 0) {
+      const deudaTotal = actasImpagas.reduce((acc, a) => acc + a.monto, 0);
+      return res.status(400).json({
+        error: `No se puede tramitar la baja : el vehiculo patente ${vehiculo.patente} registra ${actasImpagas.length} infracción(es) impaga(s) por un total de $${deudaTotal}`,
+      });
+    }
+
+    const snapshotAnterior = vehiculo.toObject();
+    const fechaBaja = new Date();
+
+    // Cese automático de todos los titulares vigentes
+    vehiculo.titulares.forEach((t: ITitularVinculado) => {
+      if (!t.fechaBajaRegistro) {
+        t.fechaBajaRegistro = fechaBaja;
+      }
+    });
+
+    vehiculo.estado = 'baja';
+    vehiculo.datosBaja = {
+      causalBaja: causalBaja.trim(),
+      detalleCausal: detalleCausal.trim(),
+      declaraSinDeudasNiGravamenes: true,
+      observaciones: observaciones?.trim() || undefined,
+      fechaBaja,
+      registradoPor: new Types.ObjectId(req.user!.id),
+    };
+
+    await vehiculo.save();
+    await vehiculo.populate('titulares.titular', 'nombre apellido dni cuit esPersonaJuridica domicilio email');
 
     if (req.user?.id) {
       await registrarAuditoria({
-        entidad: 'Vehiculo' as any,
+        entidad: 'Vehiculo',
         entidadId: id,
-        accion: 'ELIMINACION',
+        accion: 'CAMBIO_ESTADO',
         usuarioId: new Types.ObjectId(req.user.id),
-        datosAnteriores: vehiculo.toObject(),
-        motivo: `Baja de vehículo patente ${vehiculo.patente}`,
+        datosAnteriores: snapshotAnterior,
+        datosNuevos: vehiculo.toObject(),
+        motivo: `Baja registral Formulario 04 (${causalBaja}): ${detalleCausal}`,
         ip: req.ip,
       });
     }
 
-    res.json({ message: 'Vehículo eliminado exitosamente' });
+    res.json({
+      message: 'Baja de automotor (Formulario 04) registrada y titularidades cerradas exitosamente',
+      vehiculo,
+    });
   } catch (error) {
     next(error);
   }

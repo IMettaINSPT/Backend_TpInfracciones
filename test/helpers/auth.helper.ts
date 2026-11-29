@@ -15,7 +15,7 @@ export interface TestAuthContext {
   adminPerfilId: string;
   administrativoPerfilId: string;
   inspectorPerfilId: string;
-  permisosMap: Record<string, string>; // codigo -> _id.toString() 
+  permisosMap: Record<string, string>;
 }
 
 const CATALOGO_PERMISOS_BASE = [
@@ -34,13 +34,17 @@ const CATALOGO_PERMISOS_BASE = [
   { codigo: 'pago:ver', nombre: 'Ver comprobantes e historial de pagos', modulo: 'Pagos' },
   { codigo: 'pago:anular', nombre: 'Anular pagos registrados', modulo: 'Pagos' },
 
-  // Padrón (Titulares y Vehículos)
-  { codigo: 'titular:ver', nombre: 'Consultar padrón de titulares', modulo: 'Padrón' },
-  { codigo: 'titular:gestionar', nombre: 'Crear, editar y desvincular titulares', modulo: 'Padrón' },
-  { codigo: 'titular:eliminar', nombre: 'Eliminar titulares sin rodados', modulo: 'Padrón' },
-  { codigo: 'vehiculo:ver_patente', nombre: 'Consultar rodado y titulares por patente', modulo: 'Padrón' },
-  { codigo: 'vehiculo:ver', nombre: 'Consultar listado y detalle de vehículos', modulo: 'Padrón' },
-  { codigo: 'vehiculo:gestionar', nombre: 'Crear, editar y asociar vehículos', modulo: 'Padrón' },
+  // Titulares (Padrón)
+  { codigo: 'titular:ver', nombre: 'Ver titulares vinculados', modulo: 'Titulares' },
+  { codigo: 'titular:crear', nombre: 'Dar de alta titulares', modulo: 'Titulares' },
+  { codigo: 'titular:editar', nombre: 'Editar titulares y gestionar titularidades', modulo: 'Titulares' },
+  { codigo: 'titular:eliminar', nombre: 'Eliminar titulares sin rodados', modulo: 'Titulares' },
+
+  // Vehículos (Padrón)
+  { codigo: 'vehiculo:ver', nombre: 'Consultar listado y detalle de vehículos', modulo: 'Vehículos' },
+  { codigo: 'vehiculo:crear', nombre: 'Registrar nuevos vehículos', modulo: 'Vehículos' },
+  { codigo: 'vehiculo:editar', nombre: 'Editar vehículos y tramitar bajas (Form. 04)', modulo: 'Vehículos' },
+  { codigo: 'vehiculo:eliminar', nombre: 'Eliminar vehículos sin actas', modulo: 'Vehículos' },
 
   // Administración y Auditoría
   { codigo: 'usuarios:gestionar', nombre: 'Administrar usuarios del sistema', modulo: 'Administración' },
@@ -85,10 +89,11 @@ export const setupTestAuth = async (): Promise<TestAuthContext> => {
         'pago:crear',
         'pago:ver',
         'titular:ver',
-        'titular:gestionar',
-        'vehiculo:ver_patente',
+        'titular:crear',
+        'titular:editar',
         'vehiculo:ver',
-        'vehiculo:gestionar',
+        'vehiculo:crear',
+        'vehiculo:editar',
       ]),
       esSistema: true,
     }),
@@ -97,7 +102,7 @@ export const setupTestAuth = async (): Promise<TestAuthContext> => {
       descripcion: 'Operativo en vía pública y labrado de actas',
       permisos: idsPorCodigo([
         'infraccion:crear',
-        'vehiculo:ver_patente',
+        'vehiculo:ver',
       ]),
       esSistema: true,
     }),

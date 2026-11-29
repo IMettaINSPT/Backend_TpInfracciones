@@ -84,6 +84,14 @@ export interface ITitularVinculado {
   fechaAltaRegistro: Date;
   fechaBajaRegistro?: Date;
 }
+export interface IDatosBajaVehiculo {
+  causalBaja: string;
+  detalleCausal: string;
+  declaraSinDeudasNiGravamenes: boolean;
+  observaciones?: string;
+  fechaBaja: Date;
+  registradoPor: Types.ObjectId;
+}
 
 export interface IVehiculo {
   _id?: Types.ObjectId;
@@ -91,6 +99,8 @@ export interface IVehiculo {
   marca: string;
   modelo: string;
   anio: number;
+  estado: 'activo' | 'baja';
+  datosBaja?: IDatosBajaVehiculo;
   titulares: ITitularVinculado[];
   createdAt?: Date;
   updatedAt?: Date;

@@ -31,13 +31,14 @@ describe('Panel de Control y Reportes - Tests de Integración', () => {
     });
     titularId = titular._id.toString();
 
-    // 2. Vehículo
+    // 2. Vehículo activo
     vehiculoPatente = 'AB999CD';
     const vehiculo = await VehiculoModel.create({
       patente: vehiculoPatente,
       marca: 'Toyota',
       modelo: 'Corolla',
       anio: 2023,
+      estado: 'activo',
       titulares: [{ titular: titular._id, porcentajeTitularidad: 100 }],
     });
 
@@ -88,9 +89,7 @@ describe('Panel de Control y Reportes - Tests de Integración', () => {
   });
 
   it('debe calcular la deuda exigible por patente sumando solo pendientes y no las pagadas ni anuladas (200)', async () => {
-    const res = await request(app)
-      .get(`/panel/deuda/patente/${vehiculoPatente}`)
-      .set('Authorization', `Bearer ${auth.administrativoToken}`);
+    const res = await request(app).get(`/panel/deuda/patente/${vehiculoPatente}`).set('Authorization', `Bearer ${auth.administrativoToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.vehiculo.patente).toBe(vehiculoPatente);
@@ -98,20 +97,45 @@ describe('Panel de Control y Reportes - Tests de Integración', () => {
     expect(res.body.cantidadActasImpagas).toBe(1);
   });
 
-  it('debe calcular la deuda acumulada de un titular a través de sus vehículos (200)', async () => {
-    const res = await request(app)
-      .get(`/panel/deuda/titular/${titularId}`)
-      .set('Authorization', `Bearer ${auth.administrativoToken}`);
+  it('debe calcular la deuda acumulada de un titular a través de sus vehículos activos (200)', async () => {
+    const res = await request(app).get(`/panel/deuda/titular/${titularId}`).set('Authorization', `Bearer ${auth.administrativoToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.deudaTotal).toBe(50000);
     expect(res.body.cantidadActasImpagas).toBe(1);
   });
 
+  it('no debe incluir vehículos en estado "baja" al consolidar deuda por titular (200)', async () => {
+    const vehiculoBaja = await VehiculoModel.create({
+      patente: 'ZZ000ZZ',
+      marca: 'Ford',
+      modelo: 'Ka',
+      anio: 2015,
+      estado: 'baja',
+      titulares: [{ titular: titularId, porcentajeTitularidad: 100 }],
+    });
+
+    await InfraccionModel.create({
+      numeroActa: 'ACTA-2026-BAJA',
+      codigoBarras: '044999',
+      vehiculo: vehiculoBaja._id,
+      tipoFalta: 'Mal estacionamiento',
+      lugar: 'Centro',
+      monto: 90000,
+      estado: 'pendiente',
+      inspector: auth.inspectorId,
+    });
+
+    const res = await request(app).get(`/panel/deuda/titular/${titularId}`).set('Authorization', `Bearer ${auth.administrativoToken}`);
+
+    expect(res.status).toBe(200);
+    // Solo computa los $50.000 del vehículo activo AB999CD
+    expect(res.body.deudaTotal).toBe(50000);
+    expect(res.body.cantidadActasImpagas).toBe(1);
+  });
+
   it('debe devolver métricas del período con agrupación de estados, recaudación y top de faltas (200)', async () => {
-    const res = await request(app)
-      .get('/panel/metricas')
-      .set('Authorization', `Bearer ${auth.administrativoToken}`);
+    const res = await request(app).get('/panel/metricas').set('Authorization', `Bearer ${auth.administrativoToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.actasPorEstado).toBeDefined();
@@ -121,9 +145,7 @@ describe('Panel de Control y Reportes - Tests de Integración', () => {
   });
 
   it('debe responder 403 si un inspector intenta acceder a los balances del panel', async () => {
-    const res = await request(app)
-      .get('/panel/metricas')
-      .set('Authorization', `Bearer ${auth.inspectorToken}`);
+    const res = await request(app).get('/panel/metricas').set('Authorization', `Bearer ${auth.inspectorToken}`);
 
     expect(res.status).toBe(403);
   });
