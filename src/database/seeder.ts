@@ -74,7 +74,7 @@ export const ejecutarSeeder = async () => {
         },
         $set: { permisos: permisosAdminIds },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const permisosAdministrativoIds = idsPorCodigo([
@@ -101,7 +101,7 @@ export const ejecutarSeeder = async () => {
         },
         $set: { permisos: permisosAdministrativoIds },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const permisosInspectorIds = idsPorCodigo(['infraccion:crear', 'vehiculo:ver']);
@@ -115,7 +115,7 @@ export const ejecutarSeeder = async () => {
         },
         $set: { permisos: permisosInspectorIds },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     // 3. Creamos los usuarios iniciales si no existen
@@ -177,7 +177,7 @@ export const ejecutarSeeder = async () => {
           telefono: '1144556677',
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const titular2 = await TitularModel.findOneAndUpdate(
@@ -194,7 +194,7 @@ export const ejecutarSeeder = async () => {
           telefono: '1155667788',
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const titularEmpresa = await TitularModel.findOneAndUpdate(
@@ -209,7 +209,7 @@ export const ejecutarSeeder = async () => {
           telefono: '1143001122',
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     // 6. Vehículos asociados (con estado 'activo' por defecto)
@@ -231,7 +231,7 @@ export const ejecutarSeeder = async () => {
           ],
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const vehiculo2 = await VehiculoModel.findOneAndUpdate(
@@ -257,7 +257,7 @@ export const ejecutarSeeder = async () => {
           ],
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const vehiculo3 = await VehiculoModel.findOneAndUpdate(
@@ -278,7 +278,7 @@ export const ejecutarSeeder = async () => {
           ],
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     // 7. Actas de Infracción existentes para probar listado y detalle
