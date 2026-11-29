@@ -190,57 +190,6 @@ export const updateVehiculo = async (req: Request, res: Response, next: NextFunc
     next(error);
   }
 };
-export const addTitularVehiculo = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { id } = req.params as { id: string };
-    const { titularId, porcentajeTitularidad } = req.body || {};
-
-    if (!isValidObjectId(id) || !isValidObjectId(titularId)) {
-      return res.status(400).json({ error: 'IDs de vehículo o titular inválidos' });
-    }
-
-    const [vehiculo, titular] = await Promise.all([VehiculoModel.findById(id), TitularModel.findById(titularId)]);
-
-    if (!vehiculo) return res.status(404).json({ error: 'Vehículo no encontrado' });
-    if (!titular) return res.status(404).json({ error: 'Titular no encontrado' });
-
-    // Verificar si ya figura activo
-    const yaEsTitularVigente = vehiculo.titulares.some((t: any) => t.titular.toString() === titularId && !t.fechaBajaRegistro);
-
-    if (yaEsTitularVigente) {
-      return res.status(400).json({
-        error: 'El titular ya se encuentra asignado y vigente en este vehículo',
-      });
-    }
-
-    const snapshotAnterior = vehiculo.toObject();
-
-    vehiculo.titulares.push({
-      titular: titular._id,
-      porcentajeTitularidad: porcentajeTitularidad ? Number(porcentajeTitularidad) : 100,
-      fechaAltaRegistro: new Date(),
-    } as any);
-
-    await vehiculo.save();
-
-    if (req.user?.id) {
-      await registrarAuditoria({
-        entidad: 'Vehiculo' as any,
-        entidadId: id,
-        accion: 'MODIFICACION',
-        usuarioId: new Types.ObjectId(req.user.id),
-        datosAnteriores: snapshotAnterior,
-        datosNuevos: vehiculo.toObject(),
-        motivo: `Asignación de titular ${titular.nombre} al vehículo ${vehiculo.patente}`,
-        ip: req.ip,
-      });
-    }
-
-    res.json({ message: 'Titular asignado exitosamente', vehiculo });
-  } catch (error) {
-    next(error);
-  }
-};
 //ante baja se hace un formulario 04
 export const bajaVehiculo = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -319,6 +268,175 @@ export const bajaVehiculo = async (req: Request, res: Response, next: NextFuncti
 
     res.json({
       message: 'Baja de automotor (Formulario 04) registrada y titularidades cerradas exitosamente',
+      vehiculo,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+// 6. POST /vehiculos/:id/titulares -> Asignar nuevo cotitular (con ajuste opcional de % existentes y validación <= 100%)
+export const addTitularVehiculo = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params as { id: string };
+    const { titularId, porcentajeTitularidad, ajustesPorcentajes } = req.body as {
+      titularId?: string;
+      porcentajeTitularidad?: number;
+      ajustesPorcentajes?: Array<{ titularId: string; porcentajeTitularidad: number }>;
+    };
+
+    if (!isValidObjectId(id) || !titularId || !isValidObjectId(titularId)) {
+      return res.status(400).json({ error: 'IDs de vehículo o titular inválidos' });
+    }
+
+    const [vehiculo, titular] = await Promise.all([
+      VehiculoModel.findById(id),
+      TitularModel.findById(titularId),
+    ]);
+
+    if (!vehiculo) return res.status(404).json({ error: 'Vehículo no encontrado' });
+    if (!titular) return res.status(404).json({ error: 'Titular no encontrado' });
+    if (vehiculo.estado === 'baja') {
+      return res.status(400).json({ error: 'No se pueden asignar titulares a un vehículo dado de baja' });
+    }
+
+    const vigentes = vehiculo.titulares.filter((t: ITitularVinculado) => !t.fechaBajaRegistro);
+    if (vigentes.some((t: ITitularVinculado) => t.titular.toString() === titularId)) {
+      return res.status(400).json({ error: 'El titular ya se encuentra asignado y vigente en este vehículo' });
+    }
+
+    const nuevoPct = porcentajeTitularidad !== undefined ? Number(porcentajeTitularidad) : 100;
+    if (nuevoPct <= 0 || nuevoPct > 100) {
+      return res.status(400).json({ error: 'El porcentaje de titularidad debe estar entre 1% y 100%' });
+    }
+
+    const snapshotAnterior = vehiculo.toObject();
+
+    if (Array.isArray(ajustesPorcentajes)) {
+      for (const ajuste of ajustesPorcentajes) {
+        const reg = vigentes.find((t: ITitularVinculado) => t.titular.toString() === ajuste.titularId);
+        if (reg) {
+          const pct = Number(ajuste.porcentajeTitularidad);
+          if (pct <= 0 || pct > 100) {
+            return res.status(400).json({ error: 'Todos los porcentajes deben estar entre 1% y 100%' });
+          }
+          reg.porcentajeTitularidad = pct;
+        }
+      }
+    }
+
+    const sumaExistentes = vigentes.reduce((acc: number, t: ITitularVinculado) => acc + t.porcentajeTitularidad, 0);
+    if (sumaExistentes + nuevoPct > 100) {
+      return res.status(400).json({
+        error: `La suma total de titularidad (${sumaExistentes + nuevoPct}%) no puede superar el 100%. Ajuste los porcentajes actuales primero.`,
+      });
+    }
+
+    vehiculo.titulares.push({
+      titular: titular._id,
+      porcentajeTitularidad: nuevoPct,
+      fechaAltaRegistro: new Date(),
+    });
+
+    await vehiculo.save();
+
+    if (req.user?.id) {
+      await registrarAuditoria({
+        entidad: 'Vehiculo',
+        entidadId: id,
+        accion: 'MODIFICACION',
+        usuarioId: new Types.ObjectId(req.user.id),
+        datosAnteriores: snapshotAnterior,
+        datosNuevos: vehiculo.toObject(),
+        motivo: `Asignación de titular ${titular.nombre} (${nuevoPct}%) al vehículo ${vehiculo.patente}`,
+        ip: req.ip,
+      });
+    }
+
+    res.json({ message: 'Titular asignado exitosamente', vehiculo });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// 7. PUT /vehiculos/:id/titulares/cesion -> Redistribuir porcentajes existentes o ceder titularidad (suma = 100%)
+export const cederTitularidadVehiculo = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params as { id: string };
+    const { titularCedenteId, motivo, composicion } = req.body as {
+      titularCedenteId?: string;
+      motivo?: string;
+      composicion?: Array<{ titularId: string; porcentajeTitularidad: number }>;
+    };
+
+    if (!isValidObjectId(id) || !Array.isArray(composicion) || composicion.length === 0) {
+      return res.status(400).json({ error: 'Debe indicar la composición de titulares del vehículo' });
+    }
+
+    const sumaTotal = composicion.reduce((acc, item) => acc + Number(item.porcentajeTitularidad || 0), 0);
+    if (sumaTotal !== 100) {
+      return res.status(400).json({ error: `La suma de porcentajes debe ser exactamente 100% (actual: ${sumaTotal}%)` });
+    }
+
+    const vehiculo = await VehiculoModel.findById(id);
+    if (!vehiculo) return res.status(404).json({ error: 'Vehículo no encontrado' });
+    if (vehiculo.estado === 'baja') {
+      return res.status(400).json({ error: 'No se puede modificar titulares de un vehículo dado de baja' });
+    }
+
+    const snapshotAnterior = vehiculo.toObject();
+    const ahora = new Date();
+
+    if (titularCedenteId) {
+      const cedente = vehiculo.titulares.find(
+        (t: ITitularVinculado) => t.titular.toString() === titularCedenteId && !t.fechaBajaRegistro
+      );
+      if (!cedente) return res.status(400).json({ error: 'El titular cedente no se encuentra vigente en el vehículo' });
+      cedente.fechaBajaRegistro = ahora;
+    }
+
+    for (const item of composicion) {
+      if (!isValidObjectId(item.titularId)) {
+        return res.status(400).json({ error: 'ID de titular inválido en la composición' });
+      }
+      const pct = Number(item.porcentajeTitularidad);
+      if (pct <= 0 || pct > 100) {
+        return res.status(400).json({ error: 'Cada porcentaje debe estar entre 1% y 100%' });
+      }
+
+      const existente = vehiculo.titulares.find(
+        (t: ITitularVinculado) => t.titular.toString() === item.titularId && !t.fechaBajaRegistro
+      );
+      if (existente) {
+        existente.porcentajeTitularidad = pct;
+      } else {
+        vehiculo.titulares.push({
+          titular: new Types.ObjectId(item.titularId),
+          porcentajeTitularidad: pct,
+          fechaAltaRegistro: ahora,
+        });
+      }
+    }
+
+    await vehiculo.save();
+    await vehiculo.populate('titulares.titular', 'nombre apellido dni cuit esPersonaJuridica domicilio email telefono');
+
+    if (req.user?.id) {
+      await registrarAuditoria({
+        entidad: 'Vehiculo',
+        entidadId: id,
+        accion: 'MODIFICACION',
+        usuarioId: new Types.ObjectId(req.user.id),
+        datosAnteriores: snapshotAnterior,
+        datosNuevos: vehiculo.toObject(),
+        motivo: motivo?.trim() || 'Actualización / redistribución de porcentajes de titularidad',
+        ip: req.ip,
+      });
+    }
+
+    res.json({
+      message: titularCedenteId
+        ? 'Cesión y nuevos porcentajes registrados correctamente'
+        : 'Porcentajes de titularidad actualizados correctamente',
       vehiculo,
     });
   } catch (error) {
