@@ -190,7 +190,7 @@ export const updateVehiculo = async (req: Request, res: Response, next: NextFunc
     next(error);
   }
 };
-//ante baja se hace un formulario 04
+// Ante baja se hace un formulario 04
 export const bajaVehiculo = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params as { id: string };
@@ -274,7 +274,7 @@ export const bajaVehiculo = async (req: Request, res: Response, next: NextFuncti
     next(error);
   }
 };
-// 6. POST /vehiculos/:id/titulares -> Asignar nuevo cotitular (con ajuste opcional de % existentes y validación <= 100%)
+// Asignar nuevo cotitular (con ajuste opcional de % existentes y validación <= 100%)
 export const addTitularVehiculo = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params as { id: string };
@@ -288,10 +288,7 @@ export const addTitularVehiculo = async (req: Request, res: Response, next: Next
       return res.status(400).json({ error: 'IDs de vehículo o titular inválidos' });
     }
 
-    const [vehiculo, titular] = await Promise.all([
-      VehiculoModel.findById(id),
-      TitularModel.findById(titularId),
-    ]);
+    const [vehiculo, titular] = await Promise.all([VehiculoModel.findById(id), TitularModel.findById(titularId)]);
 
     if (!vehiculo) return res.status(404).json({ error: 'Vehículo no encontrado' });
     if (!titular) return res.status(404).json({ error: 'Titular no encontrado' });
@@ -358,7 +355,7 @@ export const addTitularVehiculo = async (req: Request, res: Response, next: Next
   }
 };
 
-// 7. PUT /vehiculos/:id/titulares/cesion -> Redistribuir porcentajes existentes o ceder titularidad (suma = 100%)
+// Redistribuir porcentajes existentes o ceder titularidad (suma = 100%)
 export const cederTitularidadVehiculo = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params as { id: string };
@@ -373,8 +370,8 @@ export const cederTitularidadVehiculo = async (req: Request, res: Response, next
     }
 
     const sumaTotal = composicion.reduce((acc, item) => acc + Number(item.porcentajeTitularidad || 0), 0);
-    if (sumaTotal !== 100) {
-      return res.status(400).json({ error: `La suma de porcentajes debe ser exactamente 100% (actual: ${sumaTotal}%)` });
+    if (sumaTotal <= 0 || sumaTotal > 100) {
+      return res.status(400).json({ error: `La suma de porcentajes debe estar entre 1% y 100% (actual: ${sumaTotal}%)` });
     }
 
     const vehiculo = await VehiculoModel.findById(id);
@@ -387,9 +384,7 @@ export const cederTitularidadVehiculo = async (req: Request, res: Response, next
     const ahora = new Date();
 
     if (titularCedenteId) {
-      const cedente = vehiculo.titulares.find(
-        (t: ITitularVinculado) => t.titular.toString() === titularCedenteId && !t.fechaBajaRegistro
-      );
+      const cedente = vehiculo.titulares.find((t: ITitularVinculado) => t.titular.toString() === titularCedenteId && !t.fechaBajaRegistro);
       if (!cedente) return res.status(400).json({ error: 'El titular cedente no se encuentra vigente en el vehículo' });
       cedente.fechaBajaRegistro = ahora;
     }
@@ -403,9 +398,7 @@ export const cederTitularidadVehiculo = async (req: Request, res: Response, next
         return res.status(400).json({ error: 'Cada porcentaje debe estar entre 1% y 100%' });
       }
 
-      const existente = vehiculo.titulares.find(
-        (t: ITitularVinculado) => t.titular.toString() === item.titularId && !t.fechaBajaRegistro
-      );
+      const existente = vehiculo.titulares.find((t: ITitularVinculado) => t.titular.toString() === item.titularId && !t.fechaBajaRegistro);
       if (existente) {
         existente.porcentajeTitularidad = pct;
       } else {
@@ -434,9 +427,7 @@ export const cederTitularidadVehiculo = async (req: Request, res: Response, next
     }
 
     res.json({
-      message: titularCedenteId
-        ? 'Cesión y nuevos porcentajes registrados correctamente'
-        : 'Porcentajes de titularidad actualizados correctamente',
+      message: titularCedenteId ? 'Cesión y nuevos porcentajes registrados correctamente' : 'Porcentajes de titularidad actualizados correctamente',
       vehiculo,
     });
   } catch (error) {
