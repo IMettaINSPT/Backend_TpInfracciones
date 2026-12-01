@@ -33,9 +33,7 @@ export const generarInfraccion = async (req: Request, res: Response, next: NextF
 
     // Buscar el tipo de falta activo en el nomenclador (admite tanto _id como descripción)
     const terminoFalta = tipoFalta.trim();
-    const filtroFalta = isValidObjectId(terminoFalta)
-      ? { _id: terminoFalta, activo: true }
-      : { descripcion: terminoFalta, activo: true };
+    const filtroFalta = isValidObjectId(terminoFalta) ? { _id: terminoFalta, activo: true } : { descripcion: terminoFalta, activo: true };
 
     const tipoFaltaDoc = await TipoFaltaModel.findOne(filtroFalta);
     if (!tipoFaltaDoc) {
@@ -193,9 +191,7 @@ export const obtenerInfraccionPorId = async (req: Request, res: Response, next: 
       return res.status(404).json({ error: 'Infracción no encontrada' });
     }
 
-    const acta = await InfraccionModel.findById(id)
-      .populate('vehiculo', 'patente marca modelo')
-      .populate('inspector', 'nombre email');
+    const acta = await InfraccionModel.findById(id).populate('vehiculo', 'patente marca modelo').populate('inspector', 'nombre email');
 
     if (!acta) {
       return res.status(404).json({ error: 'Infracción no encontrada' });
@@ -222,9 +218,7 @@ export const obtenerInfraccionPorCodigoBarras = async (req: Request, res: Respon
       return res.status(400).json({ error: 'Código de barras no provisto' });
     }
 
-    const acta = await InfraccionModel.findOne({ codigoBarras: codigo.trim() })
-      .populate('vehiculo', 'patente marca modelo')
-      .populate('inspector', 'nombre email');
+    const acta = await InfraccionModel.findOne({ codigoBarras: codigo.trim() }).populate('vehiculo', 'patente marca modelo').populate('inspector', 'nombre email');
 
     if (!acta) {
       return res.status(404).json({ error: 'Infracción no encontrada para el código provisto' });
@@ -245,15 +239,12 @@ export const obtenerInfraccionPorCodigoBarras = async (req: Request, res: Respon
 export const listarInfracciones = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { estado, vehiculo } = req.query;
-    const filtro: Record<string, any> = {};
+    const filtro: Record<string, unknown> = {};
 
     if (estado) filtro.estado = estado;
     if (vehiculo && isValidObjectId(vehiculo)) filtro.vehiculo = vehiculo;
 
-    const actas = await InfraccionModel.find(filtro)
-      .populate('vehiculo', 'patente marca modelo')
-      .populate('inspector', 'nombre email')
-      .sort({ fechaHora: -1 });
+    const actas = await InfraccionModel.find(filtro).populate('vehiculo', 'patente marca modelo').populate('inspector', 'nombre email').sort({ fechaHora: -1 });
 
     res.json(actas);
   } catch (error) {
@@ -270,6 +261,188 @@ export const obtenerTiposFalta = async (_req: Request, res: Response, next: Next
 
     res.json(tiposFalta);
   } catch (error) {
+    next(error);
+  }
+};
+
+// Catálogo completo con montos para administración
+export const listarTiposFaltaAdmin = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const faltas = await TipoFaltaModel.find().sort({ codigo: 1 }).lean();
+    res.json(faltas);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Alta individual de tipo de falta
+export const crearTipoFalta = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { codigo, descripcion, montoTarifario, activo = true } = req.body || {};
+
+    if (!codigo?.trim() || !descripcion?.trim() || Number(montoTarifario) <= 0) {
+      return res.status(400).json({
+        error: 'Código, descripción y monto tarifario mayor a 0 son obligatorios',
+      });
+    }
+
+    const codigoNorm = codigo.trim().toUpperCase();
+    const existente = await TipoFaltaModel.findOne({ codigo: codigoNorm });
+    if (existente) {
+      return res.status(400).json({ error: `Ya existe una falta registrada con el código ${codigoNorm}` });
+    }
+
+    const nuevaFalta = await TipoFaltaModel.create({
+      codigo: codigoNorm,
+      descripcion: descripcion.trim(),
+      montoTarifario: Number(montoTarifario),
+      activo: Boolean(activo),
+    });
+
+    if (req.user?.id) {
+      await registrarAuditoria({
+        entidad: 'Infraccion',
+        entidadId: nuevaFalta._id.toString(),
+        accion: 'CREACION',
+        usuarioId: new Types.ObjectId(req.user.id),
+        datosNuevos: nuevaFalta.toObject(),
+        motivo: `Alta de tipo de falta ${codigoNorm} ($${nuevaFalta.montoTarifario})`,
+        ip: req.ip,
+      });
+    }
+
+    res.status(201).json(nuevaFalta);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Actualización individual de precio, descripción o estado
+export const actualizarTipoFalta = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params as { id: string };
+    const { descripcion, montoTarifario, activo } = req.body || {};
+
+    if (!isValidObjectId(id)) {
+      return res.status(404).json({ error: 'Tipo de falta no encontrado' });
+    }
+
+    const falta = await TipoFaltaModel.findById(id);
+    if (!falta) {
+      return res.status(404).json({ error: 'Tipo de falta no encontrado' });
+    }
+
+    const snapshotAnterior = falta.toObject();
+
+    if (descripcion !== undefined) {
+      if (!String(descripcion).trim()) {
+        return res.status(400).json({ error: 'La descripción no puede estar vacía' });
+      }
+      falta.descripcion = String(descripcion).trim();
+    }
+
+    if (montoTarifario !== undefined) {
+      const montoNum = Number(montoTarifario);
+      if (Number.isNaN(montoNum) || montoNum <= 0) {
+        return res.status(400).json({ error: 'El monto tarifario debe ser mayor a 0' });
+      }
+      falta.montoTarifario = montoNum;
+    }
+
+    if (typeof activo === 'boolean') {
+      falta.activo = activo;
+    }
+
+    await falta.save();
+
+    if (req.user?.id) {
+      await registrarAuditoria({
+        entidad: 'Infraccion',
+        entidadId: falta._id.toString(),
+        accion: 'MODIFICACION',
+        usuarioId: new Types.ObjectId(req.user.id),
+        datosAnteriores: snapshotAnterior,
+        datosNuevos: falta.toObject(),
+        motivo: `Actualización de tipo de falta ${falta.codigo}`,
+        ip: req.ip,
+      });
+    }
+
+    res.json(falta);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Alta y actualización masiva por lote (desde Excel)
+export const importarTiposFaltaMasivo = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { items } = req.body || {};
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Debe enviar al menos un registro válido para importar' });
+    }
+
+    const loteNormalizado = items.map((item, index) => {
+      const codigo = String(item?.codigo ?? '')
+        .trim()
+        .toUpperCase();
+      const descripcion = String(item?.descripcion ?? '').trim();
+      const montoTarifario = Number(item?.montoTarifario);
+      const activo = item?.activo === undefined ? true : Boolean(item.activo);
+
+      if (!codigo || !descripcion || Number.isNaN(montoTarifario) || montoTarifario <= 0) {
+        throw {
+          status: 400,
+          message: `Fila ${index + 1} inválida (${codigo || 'SIN CÓDIGO'}): verifique descripción y monto mayor a 0`,
+        };
+      }
+
+      return { codigo, descripcion, montoTarifario, activo };
+    });
+
+    let creados = 0;
+    let actualizados = 0;
+
+    for (const fila of loteNormalizado) {
+      const resultado = await TipoFaltaModel.updateOne(
+        { codigo: fila.codigo },
+        {
+          $set: {
+            descripcion: fila.descripcion,
+            montoTarifario: fila.montoTarifario,
+            activo: fila.activo,
+          },
+        },
+        { upsert: true }
+      );
+
+      if (resultado.upsertedCount > 0) creados++;
+      else actualizados++;
+    }
+
+    if (req.user?.id) {
+      await registrarAuditoria({
+        entidad: 'Infraccion',
+        entidadId: 'NOMENCLADOR_MASIVO',
+        accion: 'MODIFICACION',
+        usuarioId: new Types.ObjectId(req.user.id),
+        datosNuevos: { totalProcesados: loteNormalizado.length, creados, actualizados },
+        motivo: `Actualización masiva de nomenclador: ${creados} creados, ${actualizados} actualizados`,
+        ip: req.ip,
+      });
+    }
+
+    res.json({
+      message: `Importación completada: ${creados} nuevos y ${actualizados} actualizados.`,
+      creados,
+      actualizados,
+    });
+  } catch (error: unknown) {
+    if (typeof error === 'object' && error !== null && 'status' in error && 'message' in error) {
+      const errValidacion = error as { status: number; message: string };
+      return res.status(errValidacion.status).json({ error: errValidacion.message });
+    }
     next(error);
   }
 };

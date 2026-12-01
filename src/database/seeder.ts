@@ -49,6 +49,7 @@ export const CATALOGO_PERMISOS = [
   { codigo: 'usuarios:gestionar', nombre: 'Administrar usuarios del sistema', modulo: 'Administración' },
   { codigo: 'perfiles:gestionar', nombre: 'Administrar perfiles y permisos', modulo: 'Administración' },
   { codigo: 'auditoria:ver', nombre: 'Consultar logs de auditoría', modulo: 'Auditoría' },
+  { codigo: 'faltas:gestionar', nombre: 'Gestionar nomenclador y precios de faltas', modulo: 'Infracciones' },
 ];
 
 export const ejecutarSeeder = async () => {
