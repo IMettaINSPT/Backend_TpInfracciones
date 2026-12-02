@@ -67,7 +67,8 @@ export const setupTestAuth = async (): Promise<TestAuthContext> => {
     permisosMap[p.codigo] = p._id.toString();
   });
 
-  const idsPorCodigo = (codigos: string[]) => permisosDocs.filter((p) => codigos.includes(p.codigo)).map((p) => p._id);
+  const idsPorCodigo = (codigos: string[]) =>
+    permisosDocs.filter((p) => codigos.includes(p.codigo)).map((p) => p._id);
 
   // 2. Creamos los 3 perfiles base referenciando los ObjectId de Permiso
   const [perfilAdmin, perfilAdministrativo, perfilInspector] = await Promise.all([
@@ -100,7 +101,10 @@ export const setupTestAuth = async (): Promise<TestAuthContext> => {
     PerfilModel.create({
       nombre: 'Inspector',
       descripcion: 'Operativo en vía pública y labrado de actas',
-      permisos: idsPorCodigo(['infraccion:crear', 'vehiculo:ver']),
+      permisos: idsPorCodigo([
+        'infraccion:crear',
+        'vehiculo:ver',
+      ]),
       esSistema: true,
     }),
   ]);
