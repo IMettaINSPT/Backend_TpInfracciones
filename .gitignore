@@ -4,11 +4,6 @@ node_modules/
 # Compilado
 dist/
 
-# Entornos y secretos
-.env
-.env.development
-.env.test
-
 # Logs
 logs/
 *.log
