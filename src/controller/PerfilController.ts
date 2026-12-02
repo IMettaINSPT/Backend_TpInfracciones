@@ -3,6 +3,7 @@ import { isValidObjectId, Types } from 'mongoose';
 import { PerfilModel } from '../models/Perfil';
 import { PermisoModel } from '../models/Permiso';
 import { registrarAuditoria } from '../services/AuditService';
+import { UserModel } from '../models/User';
 
 export const listarPerfiles = async (_req: Request, res: Response, next: NextFunction) => {
   try {
@@ -158,6 +159,55 @@ export const actualizarPermisosPerfil = async (req: Request, res: Response, next
       message: 'Permisos del perfil actualizados exitosamente',
       perfil: perfilActualizado,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const eliminarPerfil = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+
+    if (!isValidObjectId(id)) {
+      return res.status(404).json({ error: 'Perfil no encontrado' });
+    }
+
+    const perfil = await PerfilModel.findById(id);
+    if (!perfil) {
+      return res.status(404).json({ error: 'Perfil no encontrado' });
+    }
+
+    // 1. Proteger perfiles base del sistema
+    if (perfil.esSistema) {
+      return res.status(400).json({
+        error: 'No se puede eliminar un perfil base del sistema',
+      });
+    }
+
+    // 2. Verificar que no tenga usuarios asignados actualmente
+    const usuariosConPerfil = await UserModel.countDocuments({ perfilId: id });
+    if (usuariosConPerfil > 0) {
+      return res.status(400).json({
+        error: `No se puede eliminar el perfil porque tiene ${usuariosConPerfil} usuario(s) asignado(s)`,
+      });
+    }
+
+    const snapshotAnterior = perfil.toObject();
+    await perfil.deleteOne();
+
+    if (req.user?.id) {
+      await registrarAuditoria({
+        entidad: 'Perfil',
+        entidadId: id,
+        accion: 'ELIMINACION',
+        usuarioId: new Types.ObjectId(req.user.id),
+        datosAnteriores: snapshotAnterior,
+        motivo: `Eliminación de perfil ${perfil.nombre}`,
+        ip: req.ip,
+      });
+    }
+
+    res.json({ message: 'Perfil eliminado exitosamente' });
   } catch (error) {
     next(error);
   }

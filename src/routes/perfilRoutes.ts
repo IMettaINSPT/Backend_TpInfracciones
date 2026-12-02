@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { listarPerfiles, listarPermisos, crearPerfil, actualizarPermisosPerfil } from '../controller/PerfilController';
+import { listarPerfiles, listarPermisos,eliminarPerfil, crearPerfil, actualizarPermisosPerfil } from '../controller/PerfilController';
 import { requireAuth } from '../middleware/requireAuth';
 import { requirePermission } from '../middleware/roleCheck';
 
@@ -14,5 +14,5 @@ router.use(requireAuth, requirePermission('perfiles:gestionar'));
 router.get('/', listarPerfiles);
 router.post('/', crearPerfil);
 router.patch('/:id/permisos', actualizarPermisosPerfil);
-
+router.delete('/:id', requireAuth, requirePermission('perfiles:gestionar'), eliminarPerfil);
 export default router;
