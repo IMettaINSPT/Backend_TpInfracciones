@@ -16,9 +16,7 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
   // 1. CONSULTAS (GET /perfiles y GET /perfiles/permisos)
   describe('Consultas de Perfiles y Catálogo de Permisos', () => {
     it('GET /perfiles debe listar todos los perfiles con sus permisos poblados (200)', async () => {
-      const res = await request(app)
-        .get('/perfiles')
-        .set('Authorization', `Bearer ${auth.adminToken}`);
+      const res = await request(app).get('/perfiles').set('Authorization', `Bearer ${auth.adminToken}`);
 
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body)).toBe(true);
@@ -27,9 +25,7 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
     });
 
     it('GET /perfiles/permisos debe devolver el catálogo completo de permisos ordenados por módulo (200)', async () => {
-      const res = await request(app)
-        .get('/perfiles/permisos')
-        .set('Authorization', `Bearer ${auth.adminToken}`);
+      const res = await request(app).get('/perfiles/permisos').set('Authorization', `Bearer ${auth.adminToken}`);
 
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body)).toBe(true);
@@ -39,9 +35,7 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
     });
 
     it('debe responder 403 si un usuario sin permiso perfiles:gestionar intenta listar perfiles', async () => {
-      const res = await request(app)
-        .get('/perfiles')
-        .set('Authorization', `Bearer ${auth.administrativoToken}`);
+      const res = await request(app).get('/perfiles').set('Authorization', `Bearer ${auth.administrativoToken}`);
 
       expect(res.status).toBe(403);
     });
@@ -58,17 +52,10 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
       const payload = {
         nombre: 'Supervisor de Caja',
         descripcion: 'Puede ver panel, cobrar y anular pagos',
-        permisos: [
-          auth.permisosMap['panel:ver'],
-          auth.permisosMap['pago:crear'],
-          auth.permisosMap['pago:anular'],
-        ],
+        permisos: [auth.permisosMap['panel:administrativo'], auth.permisosMap['pago:crear'], auth.permisosMap['pago:anular']],
       };
 
-      const res = await request(app)
-        .post('/perfiles')
-        .set('Authorization', `Bearer ${auth.adminToken}`)
-        .send(payload);
+      const res = await request(app).post('/perfiles').set('Authorization', `Bearer ${auth.adminToken}`).send(payload);
 
       expect(res.status).toBe(201);
       expect(res.body.perfil).toHaveProperty('nombre', 'Supervisor de Caja');
@@ -83,20 +70,14 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
     });
 
     it('debe responder 400 si falta el nombre o está vacío', async () => {
-      const res = await request(app)
-        .post('/perfiles')
-        .set('Authorization', `Bearer ${auth.adminToken}`)
-        .send({ nombre: '   ', permisos: [] });
+      const res = await request(app).post('/perfiles').set('Authorization', `Bearer ${auth.adminToken}`).send({ nombre: '   ', permisos: [] });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toContain('nombre');
     });
 
     it('debe responder 400 si ya existe un perfil con ese nombre', async () => {
-      const res = await request(app)
-        .post('/perfiles')
-        .set('Authorization', `Bearer ${auth.adminToken}`)
-        .send({ nombre: 'Inspector', permisos: [] });
+      const res = await request(app).post('/perfiles').set('Authorization', `Bearer ${auth.adminToken}`).send({ nombre: 'Inspector', permisos: [] });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toContain('Ya existe un perfil');
@@ -127,7 +108,7 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
       const perfilCustom = await PerfilModel.create({
         nombre: 'Auditor Externo',
         descripcion: 'Solo lectura inicial',
-        permisos: [auth.permisosMap['panel:ver']],
+        permisos: [auth.permisosMap['panel:administrativo']],
         esSistema: false,
       });
 
@@ -137,7 +118,7 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
         .send({
           nombre: 'Auditor Senior',
           descripcion: 'Acceso a panel y logs de auditoría',
-          permisos: [auth.permisosMap['panel:ver'], auth.permisosMap['auditoria:ver']],
+          permisos: [auth.permisosMap['panel:administrativo'], auth.permisosMap['auditoria:ver']],
           motivo: 'Ampliación de alcance de auditoría',
         });
 
@@ -154,25 +135,16 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
     });
 
     it('debe responder 404 si el ID del perfil no es válido o no existe', async () => {
-      const resInvalido = await request(app)
-        .patch('/perfiles/id-invalido-123/permisos')
-        .set('Authorization', `Bearer ${auth.adminToken}`)
-        .send({ permisos: [] });
+      const resInvalido = await request(app).patch('/perfiles/id-invalido-123/permisos').set('Authorization', `Bearer ${auth.adminToken}`).send({ permisos: [] });
       expect(resInvalido.status).toBe(404);
 
       const idInexistente = new mongoose.Types.ObjectId().toString();
-      const resNoExiste = await request(app)
-        .patch(`/perfiles/${idInexistente}/permisos`)
-        .set('Authorization', `Bearer ${auth.adminToken}`)
-        .send({ permisos: [] });
+      const resNoExiste = await request(app).patch(`/perfiles/${idInexistente}/permisos`).set('Authorization', `Bearer ${auth.adminToken}`).send({ permisos: [] });
       expect(resNoExiste.status).toBe(404);
     });
 
     it('debe responder 400 si permisos no es un array o contiene IDs inválidos/inexistentes', async () => {
-      const resNoArray = await request(app)
-        .patch(`/perfiles/${auth.inspectorPerfilId}/permisos`)
-        .set('Authorization', `Bearer ${auth.adminToken}`)
-        .send({ permisos: 'no-es-array' });
+      const resNoArray = await request(app).patch(`/perfiles/${auth.inspectorPerfilId}/permisos`).set('Authorization', `Bearer ${auth.adminToken}`).send({ permisos: 'no-es-array' });
       expect(resNoArray.status).toBe(400);
 
       const resIdInvalido = await request(app)
@@ -194,7 +166,7 @@ describe('Módulo de Perfiles y Permisos - Tests de Integración y Cobertura', (
         .patch(`/perfiles/${auth.adminPerfilId}/permisos`)
         .set('Authorization', `Bearer ${auth.adminToken}`)
         .send({
-          permisos: [auth.permisosMap['panel:ver']], // Sin 'perfiles:gestionar'
+          permisos: [auth.permisosMap['panel:administrativo']],
         });
 
       expect(res.status).toBe(400);
