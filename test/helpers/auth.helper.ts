@@ -20,7 +20,9 @@ export interface TestAuthContext {
 
 const CATALOGO_PERMISOS_BASE = [
   // Panel y Deudas
-  { codigo: 'panel:ver', nombre: 'Ver panel de control', modulo: 'Panel' },
+  { codigo: 'panel:admin', nombre: 'Ver reportes ejecutivos y métricas globales de administración', modulo: 'Panel' },
+  { codigo: 'panel:administrativo', nombre: 'Ver reportes operativos generales y resumen diario de gestión', modulo: 'Panel' },
+  { codigo: 'panel:inspector', nombre: 'Ver reportes personales de actas labradas y producción diaria', modulo: 'Panel' },
   { codigo: 'deuda:consultar', nombre: 'Consultar deudas por patente/titular', modulo: 'Panel' },
 
   // Infracciones
@@ -67,8 +69,7 @@ export const setupTestAuth = async (): Promise<TestAuthContext> => {
     permisosMap[p.codigo] = p._id.toString();
   });
 
-  const idsPorCodigo = (codigos: string[]) =>
-    permisosDocs.filter((p) => codigos.includes(p.codigo)).map((p) => p._id);
+  const idsPorCodigo = (codigos: string[]) => permisosDocs.filter((p) => codigos.includes(p.codigo)).map((p) => p._id);
 
   // 2. Creamos los 3 perfiles base referenciando los ObjectId de Permiso
   const [perfilAdmin, perfilAdministrativo, perfilInspector] = await Promise.all([
@@ -82,7 +83,7 @@ export const setupTestAuth = async (): Promise<TestAuthContext> => {
       nombre: 'Administrativo',
       descripcion: 'Gestión de oficina, caja, descargos y padrón',
       permisos: idsPorCodigo([
-        'panel:ver',
+        'panel:administrativo',
         'deuda:consultar',
         'infraccion:ver',
         'infraccion:descargo',
@@ -101,10 +102,7 @@ export const setupTestAuth = async (): Promise<TestAuthContext> => {
     PerfilModel.create({
       nombre: 'Inspector',
       descripcion: 'Operativo en vía pública y labrado de actas',
-      permisos: idsPorCodigo([
-        'infraccion:crear',
-        'vehiculo:ver',
-      ]),
+      permisos: idsPorCodigo(['infraccion:crear', 'vehiculo:ver']),
       esSistema: true,
     }),
   ]);

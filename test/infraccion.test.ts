@@ -195,6 +195,42 @@ describe('Entidad Infraccion - Tests de Integración', () => {
   });
 
   describe('Consultas y Listados de Infracciones', () => {
+    it('GET /Infracciones debe devolver al inspector únicamente las actas labradas por él (200)', async () => {
+      const otroInspectorId = new mongoose.Types.ObjectId();
+
+      await InfraccionModel.create([
+        {
+          numeroActa: 'ACTA-2026-777777-0001',
+          codigoBarras: '0442026777777000100045000',
+          vehiculo: vehiculoId,
+          tipoFalta: 'Estacionar en ochava',
+          lugar: 'Av. Corrientes 100',
+          monto: 45000,
+          estado: 'pendiente',
+          inspector: auth.inspectorId,
+        },
+        {
+          numeroActa: 'ACTA-2026-777777-0002',
+          codigoBarras: '0442026777777000200030000',
+          vehiculo: vehiculoId,
+          tipoFalta: 'Giro indebido',
+          lugar: 'Av. Callao 200',
+          monto: 30000,
+          estado: 'pendiente',
+          inspector: otroInspectorId,
+        },
+      ]);
+
+      const res = await request(app)
+        .get('/Infracciones')
+        .set('Authorization', `Bearer ${auth.inspectorToken}`);
+
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body).toHaveLength(1);
+      expect(res.body[0].numeroActa).toBe('ACTA-2026-777777-0001');
+    });
+    
     it('GET /Infracciones debe listar todas las actas y permitir filtrar por vehículo', async () => {
       const res = await request(app).get(`/Infracciones?vehiculo=${vehiculoId}`).set('Authorization', `Bearer ${auth.administrativoToken}`);
 

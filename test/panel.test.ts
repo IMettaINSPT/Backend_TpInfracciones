@@ -135,7 +135,7 @@ describe('Panel de Control y Reportes - Tests de Integración', () => {
   });
 
   it('debe devolver métricas del período con agrupación de estados, recaudación y top de faltas (200)', async () => {
-    const res = await request(app).get('/panel/metricas').set('Authorization', `Bearer ${auth.administrativoToken}`);
+    const res = await request(app).get('/panel/metricas').set('Authorization', `Bearer ${auth.adminToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.actasPorEstado).toBeDefined();
@@ -144,7 +144,7 @@ describe('Panel de Control y Reportes - Tests de Integración', () => {
     expect(res.body.estadisticas.zonasCriticas.length).toBeGreaterThan(0);
   });
 
-  it('debe responder 403 si un inspector intenta acceder a los balances del panel', async () => {
+  it('debe responder 403 si un inspector sin permiso de panel ejecutivo intenta acceder a los balances', async () => {
     const res = await request(app).get('/panel/metricas').set('Authorization', `Bearer ${auth.inspectorToken}`);
 
     expect(res.status).toBe(403);

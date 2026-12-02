@@ -4,7 +4,7 @@ import { InfraccionModel } from '../models/Infraccion';
 import { VehiculoModel } from '../models/Vehiculo';
 import { registrarAuditoria } from '../services/AuditService';
 import { TipoFaltaModel } from '../models/TipoFalta';
-
+import { usuarioTienePermiso } from '../middleware/roleCheck';
 // Generador de identificadores únicos para el acta y código de barras
 const getIdentifieres = (monto: number) => {
   const timestamp = Date.now().toString().slice(-6);
@@ -236,19 +236,33 @@ export const obtenerInfraccionPorCodigoBarras = async (req: Request, res: Respon
   }
 };
 
-export const listarInfracciones = async (req: Request, res: Response, next: NextFunction) => {
+export const listarInfracciones = async (req: Request, res: Response) => {
   try {
-    const { estado, vehiculo } = req.query;
     const filtro: Record<string, unknown> = {};
 
-    if (estado) filtro.estado = estado;
-    if (vehiculo && isValidObjectId(vehiculo)) filtro.vehiculo = vehiculo;
+    // Filtros opcionales que vengan por query (ej. ?estado=pendiente)
+    if (req.query.estado) {
+      filtro.estado = req.query.estado;
+    }
 
-    const actas = await InfraccionModel.find(filtro).populate('vehiculo', 'patente marca modelo').populate('inspector', 'nombre email').sort({ fechaHora: -1 });
+    // Verificar si el usuario tiene permiso de lectura global ('infraccion:ver')
+    const tieneVerGlobal = await usuarioTienePermiso(req, 'infraccion:ver');
 
-    res.json(actas);
+    if (!tieneVerGlobal) {
+      if (!req.user) {
+        return res.status(401).json({ error: 'No autenticado' });
+      }
+      // en el caso de un inspector, solo va a ver sus propias infracciones.
+      filtro.inspector = req.user.id;
+    } else if (req.query.inspector && typeof req.query.inspector === 'string') {
+     // sino es inspector puede filtrar por inspector si se pasa como query param
+      filtro.inspector = req.query.inspector;
+    }
+
+    const infracciones = await InfraccionModel.find(filtro).populate('vehiculo', 'patente marca modelo anio').populate('inspector', 'nombre email').sort({ fechaHora: -1 });
+    return res.json(infracciones);
   } catch (error) {
-    next(error);
+    return res.status(500).json({ error: 'Error al obtener las infracciones.' });
   }
 };
 

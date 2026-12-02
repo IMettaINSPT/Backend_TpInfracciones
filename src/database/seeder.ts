@@ -18,9 +18,23 @@ const FALTAS_INICIALES = [
 ];
 
 export const CATALOGO_PERMISOS = [
-  // Panel y Deudas
-  { codigo: 'panel:ver', nombre: 'Ver panel de control', modulo: 'Panel' },
-  { codigo: 'deuda:consultar', nombre: 'Consultar deudas por patente/titular', modulo: 'Panel' },
+  // Panel de Control
+  {
+    codigo: 'panel:admin',
+    nombre: 'Ver reportes ejecutivos y métricas globales de administración',
+    modulo: 'Panel de Control',
+  },
+  {
+    codigo: 'panel:administrativo',
+    nombre: 'Ver reportes operativos generales y resumen diario de gestión',
+    modulo: 'Panel de Control',
+  },
+  {
+    codigo: 'panel:inspector',
+    nombre: 'Ver reportes personales de actas labradas y producción diaria',
+    modulo: 'Panel de Control',
+  },
+  { codigo: 'deuda:consultar', nombre: 'Consultar deudas por patente/titular', modulo: 'Panel de Control' },
 
   // Infracciones
   { codigo: 'infraccion:crear', nombre: 'Labrar actas de infracción', modulo: 'Infracciones' },
@@ -54,35 +68,56 @@ export const CATALOGO_PERMISOS = [
 
 export const ejecutarSeeder = async () => {
   try {
-    // 1. Sincronizamos permisos (crea los que falten sin duplicar)
+    // 1. Sincronizamos permisos (crea o actualiza nombre/módulo sin duplicar y elimina el obsoleto panel:ver)
+    await PermisoModel.deleteOne({ codigo: 'panel:ver' });
+
     for (const item of CATALOGO_PERMISOS) {
-      await PermisoModel.updateOne({ codigo: item.codigo }, { $setOnInsert: item }, { upsert: true });
+      await PermisoModel.updateOne({ codigo: item.codigo }, { $set: { nombre: item.nombre, modulo: item.modulo } }, { upsert: true });
     }
     await refrescarCachePermisos();
 
     const todosLosPermisos = await PermisoModel.find().lean();
     const idsPorCodigo = (codigos: string[]) => todosLosPermisos.filter((p) => codigos.includes(p.codigo)).map((p) => p._id);
 
-    // 2. Creamos los 3 perfiles base (y sincronizamos permisos si es perfil de sistema)
-    const permisosAdminIds = todosLosPermisos.map((p) => p._id);
-    const perfilAdmin = await PerfilModel.findOneAndUpdate(
+    // 2. Creamos los perfiles base
+    // 2.a Root / Admin del Sistema (acceso total incluyendo infraccion:crear para soporte/pruebas)
+    const permisosRootIds = todosLosPermisos.map((p) => p._id);
+    const perfilRoot = await PerfilModel.findOneAndUpdate(
       { nombre: 'Admin del Sistema' },
       {
         $setOnInsert: {
           nombre: 'Admin del Sistema',
-          descripcion: 'Acceso total al sistema y configuración',
+          descripcion: 'Acceso total al sistema y configuración (Root)',
           esSistema: true,
         },
-        $set: { permisos: permisosAdminIds },
+        $set: { permisos: permisosRootIds },
       },
       { upsert: true, returnDocument: 'after' }
     );
 
+    // 2.b Administrador General (gestión completa y reportes ejecutivos, sin labrar actas de calle)
+    const permisosAdminGeneralIds = todosLosPermisos.filter((p) => !['infraccion:crear', 'panel:administrativo', 'panel:inspector'].includes(p.codigo)).map((p) => p._id);
+
+    const perfilAdminGeneral = await PerfilModel.findOneAndUpdate(
+      { nombre: 'Administrador General' },
+      {
+        $setOnInsert: {
+          nombre: 'Administrador General',
+          descripcion: 'Gestión integral, auditoría y reportes ejecutivos (sin labrado en calle)',
+          esSistema: false,
+        },
+        $set: { permisos: permisosAdminGeneralIds },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+
+    // 2.c Administrativo (oficina, caja, descargos y reportes operativos generales)
     const permisosAdministrativoIds = idsPorCodigo([
-      'panel:ver',
+      'panel:administrativo',
       'deuda:consultar',
       'infraccion:ver',
       'infraccion:descargo',
+      'infraccion:anular',
       'pago:crear',
       'pago:ver',
       'titular:ver',
@@ -105,7 +140,8 @@ export const ejecutarSeeder = async () => {
       { upsert: true, returnDocument: 'after' }
     );
 
-    const permisosInspectorIds = idsPorCodigo(['infraccion:crear', 'vehiculo:ver']);
+    // 2.d Inspector (operativo en vía pública, alta de vehículos y reportes personales)
+    const permisosInspectorIds = idsPorCodigo(['panel:inspector', 'infraccion:crear', 'vehiculo:ver', 'vehiculo:crear']);
     const perfilInspector = await PerfilModel.findOneAndUpdate(
       { nombre: 'Inspector' },
       {
@@ -124,16 +160,27 @@ export const ejecutarSeeder = async () => {
     const seedPass = process.env.SEED_ADMIN_PASSWORD || 'Admin1234!';
     const defaultHashedPass = await bcrypt.hash('Admin123!', 10);
 
-    const adminExistente = await UserModel.findOne({ email: seedEmail });
-    if (!adminExistente) {
+    const rootExistente = await UserModel.findOne({ email: seedEmail });
+    if (!rootExistente) {
       const hashedPassword = await bcrypt.hash(seedPass, 10);
       await UserModel.create({
         email: seedEmail,
         password: hashedPassword,
-        nombre: 'Administrador General',
-        perfilId: perfilAdmin._id,
+        nombre: 'Root del Sistema',
+        perfilId: perfilRoot._id,
       });
-      console.log(`[Seeder] Usuario administrador creado: ${seedEmail}`);
+      console.log(`[Seeder] Usuario root creado: ${seedEmail}`);
+    }
+
+    const adminGeneralEmail = 'director@infracciones.gob.ar';
+    const adminGeneralExistente = await UserModel.findOne({ email: adminGeneralEmail });
+    if (!adminGeneralExistente) {
+      await UserModel.create({
+        email: adminGeneralEmail,
+        password: defaultHashedPass,
+        nombre: 'Administrador General',
+        perfilId: perfilAdminGeneral._id,
+      });
     }
 
     const adminisEmail = 'operador@infracciones.gob.ar';
@@ -282,7 +329,13 @@ export const ejecutarSeeder = async () => {
       { upsert: true, returnDocument: 'after' }
     );
 
-    // 7. Actas de Infracción existentes para probar listado y detalle
+    // 7. Actas de Infracción existentes (con fechas recientes para probar la tabla de últimos 10 días)
+    const hoy = new Date();
+    const haceDosDias = new Date(hoy);
+    haceDosDias.setDate(hoy.getDate() - 2);
+    const haceCincoDias = new Date(hoy);
+    haceCincoDias.setDate(hoy.getDate() - 5);
+
     const actasDemo = [
       {
         numeroActa: 'ACTA-2026-100001-1111',
@@ -290,7 +343,7 @@ export const ejecutarSeeder = async () => {
         vehiculo: vehiculo1._id,
         tipoFalta: 'Exceso de velocidad',
         lugar: 'Av. Libertador 4500',
-        fechaHora: new Date('2026-11-20T10:30:00.000Z'),
+        fechaHora: haceCincoDias,
         monto: 45000,
         estado: 'pendiente',
         inspector: inspectorUsuario._id,
@@ -301,7 +354,7 @@ export const ejecutarSeeder = async () => {
         vehiculo: vehiculo2._id,
         tipoFalta: 'Cruce de semáforo en rojo',
         lugar: 'Av. Corrientes y Callao',
-        fechaHora: new Date('2026-11-22T15:15:00.000Z'),
+        fechaHora: haceDosDias,
         monto: 60000,
         estado: 'en descargo',
         motivoDescargo: 'Semáforo intermitente por corte de energía en la intersección.',
@@ -313,7 +366,7 @@ export const ejecutarSeeder = async () => {
         vehiculo: vehiculo3._id,
         tipoFalta: 'Estacionamiento en lugar prohibido / ochava',
         lugar: 'Av. 9 de Julio 1200',
-        fechaHora: new Date('2026-11-25T09:00:00.000Z'),
+        fechaHora: hoy,
         monto: 25000,
         estado: 'pendiente',
         inspector: inspectorUsuario._id,
